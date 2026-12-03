@@ -39,9 +39,20 @@ once from the Sort tab). Price sorting looks prices up live.
 ## Sorter hardware
 
 The app speaks MAULT's sorter protocol over the Nordic UART Bluetooth service, so it works with the
-MAULT ESP32 firmware or with a Raspberry Pi 3 Model A+ running the SortnScan Pi bridge:
-[PurpleNinjaRadish/mault, branch `sortscan-pi-bridge`](https://github.com/PurpleNinjaRadish/mault/tree/sortscan-pi-bridge/scripts/pi/sortscan_bridge)
-(install script, wiring table and servo channels).
+MAULT ESP32 firmware or with a Raspberry Pi 3 Model A+ running the Pi bridge in [`pi-bridge/`](pi-bridge).
+
+## In this repo
+
+| Folder | What's there |
+| --- | --- |
+| `app/` | The Android app (Kotlin, Jetpack Compose) |
+| `models/` | CollectorVision's Cornelius and Milo ONNX models |
+| `pi-bridge/` | Bluetooth bridge and installer for the Raspberry Pi 3 A+ |
+| `hardware/phone-cradle/` | Phone cradle: OpenSCAD source and print-ready STLs |
+| `docs/build-guide.md` | How the pieces fit and the build steps |
+| `docs/parts-list.md` | Parts, what's bought, what's still needed |
+| `docs/wiring.md` | Pi pins, servo channels, power supplies |
+| `docs/exports.md` | Export formats and how to import on each site |
 
 ## Build locally
 
