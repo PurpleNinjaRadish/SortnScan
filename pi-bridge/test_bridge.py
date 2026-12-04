@@ -1,6 +1,7 @@
+from pathlib import Path
 import unittest
 
-from bridge import LineBuffer, advertised_name, chunks
+from bridge import ActivityMarker, LineBuffer, advertised_name, chunks
 
 
 class LineBufferTest(unittest.TestCase):
@@ -30,6 +31,23 @@ class ChunkTest(unittest.TestCase):
         self.assertEqual(advertised_name("abc"), advertised_name("abc"))
         self.assertTrue(advertised_name("abc").startswith("SortScan Pi "))
 
+
+
+class ActivityMarkerTest(unittest.TestCase):
+    def test_touches_at_most_every_thirty_seconds(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            now = [100.0]
+            marker = ActivityMarker(Path(directory) / "activity", clock=lambda: now[0])
+            self.assertTrue(marker.touch())
+            self.assertTrue((Path(directory) / "activity").exists())
+            now[0] += 10
+            self.assertFalse(marker.touch())
+            now[0] += 25
+            self.assertTrue(marker.touch())
+
+    def test_without_a_path_does_nothing(self):
+        self.assertFalse(ActivityMarker(None).touch())
 
 if __name__ == "__main__":
     unittest.main()

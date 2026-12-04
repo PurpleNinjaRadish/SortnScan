@@ -41,3 +41,13 @@ collection + CSV export
 
 See the table in the main [README](../README.md#sort-presets-3-modules--6-side-bins--the-bottom-bin).
 With 3 modules there are 6 side bins plus the bottom bin; groups past that share the bottom bin.
+
+## Updates
+
+- **App:** Settings > Updates. With "Update automatically" on, the app checks this repo's GitHub releases twice a
+  day and offers each new APK; tap it to install (Android asks once to allow installs from SortnScan).
+- **Card catalog:** new sets arrive as small daily catalog updates, applied automatically, so new cards are
+  recognized without downloading the whole catalog again. Settings > "Check for new cards" does it now.
+- **Sort data** (colors, mana values, types): refreshed weekly on Wi-Fi.
+- **Pi:** nightly, tested, with automatic rollback. See [`pi-bridge/README.md`](../pi-bridge/README.md#automatic-updates).
+

@@ -2,6 +2,17 @@ package com.purpleninjaradish.sortscan.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import com.purpleninjaradish.sortscan.AppUpdateState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +40,8 @@ import com.purpleninjaradish.sortscan.collection.Languages
 fun SettingsScreen(viewModel: MainViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
+    val appUpdate by viewModel.appUpdate.collectAsStateWithLifecycle()
+    val autoUpdate by viewModel.autoUpdate.collectAsStateWithLifecycle()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -65,6 +78,49 @@ fun SettingsScreen(viewModel: MainViewModel) {
             valueRange = 0.5f..0.95f,
             modifier = Modifier.semantics { contentDescription = "Auto-add confidence" },
         )
+
+        HorizontalDivider()
+        Text("Updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = autoUpdate, role = Role.Switch, onValueChange = viewModel::setAutoUpdate),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Update automatically")
+                Text(
+                    "Checks for a new app version twice a day, adds new cards to the catalog daily, and refreshes sort data weekly on Wi-Fi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = autoUpdate, onCheckedChange = null)
+        }
+        Text("SortnScan ${viewModel.appVersion}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (val state = appUpdate) {
+            AppUpdateState.Idle -> OutlinedButton(onClick = viewModel::checkForAppUpdateNow) { Text("Check for app update") }
+            AppUpdateState.Checking -> Text("Checking GitHub for a new version...", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            AppUpdateState.UpToDate -> {
+                Text("You have the latest version.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                OutlinedButton(onClick = viewModel::checkForAppUpdateNow) { Text("Check again") }
+            }
+            is AppUpdateState.Available -> Button(onClick = viewModel::downloadAppUpdate) {
+                Text("Download and install ${state.release.versionName}")
+            }
+            is AppUpdateState.Downloading -> {
+                Text("Downloading ${state.release.versionName}: ${(state.progress * 100).toInt()}%")
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "App update download" },
+                )
+            }
+            is AppUpdateState.ReadyToInstall -> Button(onClick = viewModel::installAppUpdate) {
+                Text("Install ${state.release.versionName}")
+            }
+            is AppUpdateState.Failed -> {
+                Text("Update check failed: ${state.message}", color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+                OutlinedButton(onClick = viewModel::checkForAppUpdateNow) { Text("Try again") }
+            }
+        }
 
         HorizontalDivider()
         Text("Card catalog", style = MaterialTheme.typography.titleMedium)

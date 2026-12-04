@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
+import time
 from pathlib import Path
 
 NUS_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
@@ -16,6 +17,27 @@ NUS_RX_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 NUS_TX_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 NOTIFY_CHUNK_BYTES = 20
 MAX_LINE_BYTES = 255
+ACTIVITY_WRITE_SECONDS = 30
+
+
+class ActivityMarker:
+    """Touches a file while the phone is sending commands, so the updater never restarts mid-sort."""
+
+    def __init__(self, path, clock=time.monotonic):
+        self.path = Path(path) if path else None
+        self.clock = clock
+        self.last_write = None
+
+    def touch(self):
+        if self.path is None:
+            return False
+        now = self.clock()
+        if self.last_write is not None and now - self.last_write < ACTIVITY_WRITE_SECONDS:
+            return False
+        self.last_write = now
+        with contextlib.suppress(OSError):
+            self.path.touch()
+        return True
 
 
 class LineBuffer:
@@ -53,8 +75,9 @@ def advertised_name(machine_id):
 
 
 class Bridge:
-    def __init__(self, socket_path, name):
+    def __init__(self, socket_path, name, activity=None):
         self.socket_path = socket_path
+        self.activity = activity or ActivityMarker(None)
         self.name = name
         self.server = None
         self.writer = None
@@ -94,6 +117,7 @@ class Bridge:
 
     def forward(self, value):
         for line in self.from_phone.feed(value):
+            self.activity.touch()
             if line.startswith(b'{"error"'):
                 self.loop.create_task(self.notify(line))
             elif self.writer is None:
@@ -138,7 +162,7 @@ class Bridge:
 
 async def run(arguments):
     machine_id = Path("/etc/machine-id").read_text().strip() if Path("/etc/machine-id").exists() else "sortscan"
-    bridge = Bridge(arguments.socket, arguments.name or advertised_name(machine_id))
+    bridge = Bridge(arguments.socket, arguments.name or advertised_name(machine_id), ActivityMarker(arguments.activity_file))
     await bridge.start_ble()
     await bridge.relay_controller()
 
@@ -147,6 +171,7 @@ def main():
     parser = argparse.ArgumentParser(description="SortScan Bluetooth bridge for the Pi sorter controller")
     parser.add_argument("--socket", required=True, help="controller Unix socket path")
     parser.add_argument("--name", help="Bluetooth name to advertise")
+    parser.add_argument("--activity-file", help="file touched while the phone sends commands (read by the updater)")
     asyncio.run(run(parser.parse_args()))
 
 

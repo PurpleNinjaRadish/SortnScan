@@ -2,6 +2,10 @@ package com.purpleninjaradish.sortscan
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import com.purpleninjaradish.sortscan.update.AppRelease
+import com.purpleninjaradish.sortscan.update.AppUpdater
+import java.io.File
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -43,6 +47,18 @@ sealed interface CatalogState {
     data class Working(val message: String, val progress: Float?) : CatalogState
     data class Ready(val version: Int, val rows: Int, val updatedAt: String) : CatalogState
     data class Failed(val message: String) : CatalogState
+}
+
+const val MAX_MODULES = 10
+
+sealed interface AppUpdateState {
+    data object Idle : AppUpdateState
+    data object Checking : AppUpdateState
+    data object UpToDate : AppUpdateState
+    data class Available(val release: AppRelease) : AppUpdateState
+    data class Downloading(val release: AppRelease, val progress: Float) : AppUpdateState
+    data class ReadyToInstall(val release: AppRelease, val apk: File) : AppUpdateState
+    data class Failed(val message: String) : AppUpdateState
 }
 
 enum class ScanStatus { STARTING, NO_CARD, MATCH, UNSURE }
@@ -121,6 +137,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val sortConfigState = MutableStateFlow(readSortConfig())
     val sortConfig: StateFlow<SortConfig> = sortConfigState.asStateFlow()
 
+    private val appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdate: StateFlow<AppUpdateState> = appUpdateState.asStateFlow()
+    val appVersion: String = AppUpdater.currentVersion(application)
+
+    private val autoUpdateState = MutableStateFlow(preferences.getBoolean("autoUpdate", true))
+    val autoUpdate: StateFlow<Boolean> = autoUpdateState.asStateFlow()
+
     private val sortRunState = MutableStateFlow(SortRunUi())
     val sortRun: StateFlow<SortRunUi> = sortRunState.asStateFlow()
 
@@ -143,6 +166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         if (catalogStore.installedVersion() != null) loadCatalog() else catalogState.value = CatalogState.Missing
+        runAutomaticUpdates()
         if (sortData.isInstalled) {
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { sortData.load() }
@@ -179,22 +203,130 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForCatalogUpdate() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val entry = catalogStore.fetchFeedEntry()
-                val installed = catalogStore.installedVersion() ?: 0
-                if (entry.version <= installed) {
-                    messageState.value = "Card catalog is up to date (version $installed)."
-                    return@launch
+        viewModelScope.launch(Dispatchers.IO) { updateCatalog(quiet = false) }
+    }
+
+    private suspend fun updateCatalog(quiet: Boolean) {
+        if (sorting) {
+            if (!quiet) messageState.value = "Stop sorting before updating the catalog."
+            return
+        }
+        if (quiet && catalogStore.needsFullRefresh() && !isUnmetered()) return
+        try {
+            val entry = catalogStore.fetchFeedEntry()
+            val installed = catalogStore.installedVersion() ?: 0
+            val progress: (String, Float) -> Unit = { text, value -> catalogState.value = CatalogState.Working(text, value) }
+            val newVersion = when {
+                catalogStore.needsFullRefresh() -> {
+                    catalogStore.install(entry, progress)
+                    catalogStore.installedVersion() ?: entry.currentVersion
                 }
-                catalogStore.install(entry) { text, progress -> catalogState.value = CatalogState.Working(text, progress) }
-                loadCatalogNow()
-                messageState.value = "Card catalog updated to version ${entry.version}."
-            } catch (error: Throwable) {
-                messageState.value = "Catalog update failed: ${error.message}"
-                if (loadedCatalog != null) markReady(loadedCatalog!!)
+                installed < entry.currentVersion -> catalogStore.applyUpdates(entry, progress)
+                else -> {
+                    preferences.edit().putLong("lastCatalogCheck", System.currentTimeMillis()).apply()
+                    if (!quiet) messageState.value = "Card catalog is up to date (version $installed)."
+                    return
+                }
+            }
+            loadCatalogNow()
+            preferences.edit().putLong("lastCatalogCheck", System.currentTimeMillis()).apply()
+            messageState.value = "Card catalog updated to version $newVersion. New cards can now be recognized."
+        } catch (error: Throwable) {
+            if (!quiet) messageState.value = "Catalog update failed: ${error.message}"
+            val catalog = loadedCatalog
+            if (catalog != null) markReady(catalog) else if (catalogStore.installedVersion() != null) runCatching { loadCatalogNow() }
+        }
+    }
+
+    fun setAutoUpdate(enabled: Boolean) {
+        autoUpdateState.value = enabled
+        preferences.edit().putBoolean("autoUpdate", enabled).apply()
+        if (enabled) runAutomaticUpdates()
+    }
+
+    private fun runAutomaticUpdates() {
+        if (!autoUpdateState.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            if (now - preferences.getLong("lastAppCheck", 0) > APP_CHECK_INTERVAL_MS) checkForAppUpdate(quiet = true)
+            if (catalogStore.installedVersion() != null && now - preferences.getLong("lastCatalogCheck", 0) > CATALOG_CHECK_INTERVAL_MS) {
+                updateCatalog(quiet = true)
+            }
+            if (sortData.isInstalled && isUnmetered() && now - preferences.getLong("lastSortDataRefresh", 0) > SORT_DATA_INTERVAL_MS) {
+                val ageMs = runCatching { now - java.time.Instant.parse(sortData.updatedAt()).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+                if (ageMs > SORT_DATA_INTERVAL_MS && !sorting) {
+                    runCatching { sortData.install { sortDataStatus.value = it } }
+                        .onSuccess {
+                            sortDataReady.value = true
+                            sortDataCosts.value = sortData.hasManaCosts
+                            sortDataStatus.value = "Card data from ${sortData.updatedAt().take(10)}"
+                        }
+                        .onFailure { sortDataStatus.value = if (sortData.isInstalled) "Card data from ${sortData.updatedAt().take(10)}" else "Not downloaded" }
+                }
+                preferences.edit().putLong("lastSortDataRefresh", now).apply()
             }
         }
+    }
+
+    private fun isUnmetered(): Boolean {
+        val manager = getApplication<Application>().getSystemService(ConnectivityManager::class.java) ?: return false
+        return !manager.isActiveNetworkMetered
+    }
+
+    fun checkForAppUpdateNow() {
+        viewModelScope.launch(Dispatchers.IO) { checkForAppUpdate(quiet = false) }
+    }
+
+    private fun checkForAppUpdate(quiet: Boolean) {
+        val previous = appUpdateState.value
+        if (previous is AppUpdateState.Downloading || previous is AppUpdateState.ReadyToInstall) return
+        appUpdateState.value = AppUpdateState.Checking
+        try {
+            val release = AppUpdater.findNewer(appVersion)
+            preferences.edit().putLong("lastAppCheck", System.currentTimeMillis()).apply()
+            if (release == null) {
+                appUpdateState.value = if (quiet) AppUpdateState.Idle else AppUpdateState.UpToDate
+            } else {
+                appUpdateState.value = AppUpdateState.Available(release)
+                messageState.value = "SortnScan ${release.versionName} is available. Open Settings to install it."
+            }
+        } catch (error: Throwable) {
+            appUpdateState.value = if (quiet) AppUpdateState.Idle else AppUpdateState.Failed(error.message ?: error.toString())
+        }
+    }
+
+    fun downloadAppUpdate() {
+        val release = when (val state = appUpdateState.value) {
+            is AppUpdateState.Available -> state.release
+            else -> return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                appUpdateState.value = AppUpdateState.Downloading(release, 0f)
+                val apk = AppUpdater.download(getApplication(), release) { value ->
+                    appUpdateState.value = AppUpdateState.Downloading(release, value)
+                }
+                appUpdateState.value = AppUpdateState.ReadyToInstall(release, apk)
+                installAppUpdate()
+            } catch (error: Throwable) {
+                appUpdateState.value = AppUpdateState.Failed(error.message ?: error.toString())
+            }
+        }
+    }
+
+    fun installAppUpdate() {
+        val state = appUpdateState.value as? AppUpdateState.ReadyToInstall ?: return
+        val context = getApplication<Application>()
+        if (sorting) {
+            messageState.value = "Stop sorting before installing the update."
+            return
+        }
+        if (!AppUpdater.canInstall(context)) {
+            messageState.value = "Allow SortnScan to install updates, then come back and tap Install."
+            AppUpdater.openInstallPermission(context)
+            return
+        }
+        AppUpdater.install(context, state.apk)
     }
 
     private fun loadCatalog() {
@@ -522,7 +654,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun readSortConfig() = SortConfig(
         preset = runCatching { SortPreset.valueOf(preferences.getString("sortPreset", null) ?: "") }.getOrDefault(SortPreset.COLOR),
-        modules = preferences.getInt("sortModules", 3).coerceIn(1, 5),
+        modules = preferences.getInt("sortModules", 3).coerceIn(1, MAX_MODULES),
     )
 
     fun fillMissingDetails() {
@@ -592,6 +724,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        const val APP_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
+        const val CATALOG_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+        const val SORT_DATA_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
         const val TOP_K = 5
         const val STABLE_FRAMES = 2
         const val FRAMES_TO_REARM = 3

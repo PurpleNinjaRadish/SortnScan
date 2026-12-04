@@ -43,3 +43,10 @@ feeder sits on 15 even with 3 modules built.
 - **Bottoms, paddles, pushers:** 9 positional **180°** servos (SG90 or MG90S 180°).
 - **Feeder:** 1 **360° continuous-rotation** MG90S. Continuous servos can't hold an angle, so they can't
   replace the 180° ones.
+
+## More than 5 modules
+
+The Pi controller (pi-0.4.0 and later) drives up to 10 modules. Modules 6-10 need a second PCA9685 with its A0
+address pad bridged (I2C address 0x41), chained on the same SDA/SCL and powered from the same servo supply, plus IR
+sensors for modules 6-10 on GPIO 5, 6, 13, 19 and 26. Set "Modules on your sorter" in the app's Sort tab to match;
+the app warns if the controller reports fewer.

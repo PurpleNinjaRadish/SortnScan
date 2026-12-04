@@ -13,7 +13,18 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
+class CatalogUpdateAsset(val url: String, val sha256: String, val size: Long)
+
+class CatalogUpdate(
+    val fromVersion: Int,
+    val toVersion: Int,
+    val records: CatalogUpdateAsset?,
+    val embeddings: CatalogUpdateAsset?,
+)
+
 class CatalogFeedEntry(
+    val currentVersion: Int,
+    val updates: List<CatalogUpdate>,
     val version: Int,
     val rows: Int,
     val sourceUpdatedAt: String,
@@ -40,6 +51,10 @@ class CatalogStore(context: Context) {
         return runCatching { JSONObject(infoFile.readText()).getInt("version") }.getOrNull()
     }
 
+    /** Catalogs saved before incremental updates lack face indexes and must be downloaded once more. */
+    fun needsFullRefresh(): Boolean =
+        runCatching { JSONObject(infoFile.readText()).optInt("format", 1) < FORMAT }.getOrDefault(true)
+
     fun fetchFeedEntry(): CatalogFeedEntry {
         val feed = JSONObject(httpGetText(FEED_URL))
         val family = feed.getJSONObject("families").getJSONObject(FAMILY)
@@ -61,11 +76,30 @@ class CatalogStore(context: Context) {
             }
         }
         val selected = entry ?: catalogs.getJSONObject("scryfall/mtg")
+        val updates = ArrayList<CatalogUpdate>()
+        val updateObject = selected.optJSONObject("updates")
+        if (updateObject != null) {
+            for (key in updateObject.keys()) {
+                val update = updateObject.getJSONObject(key)
+                val assets = update.optJSONObject("assets")
+                updates.add(
+                    CatalogUpdate(
+                        fromVersion = update.getInt("from_version"),
+                        toVersion = update.getInt("to_version"),
+                        records = assets?.optJSONObject("records")?.let { asset(it) },
+                        embeddings = assets?.optJSONObject("embeddings")?.let { asset(it) },
+                    )
+                )
+            }
+        }
+        updates.sortBy { it.toVersion }
         val base = selected.getJSONObject("base")
         val assets = base.getJSONObject("assets")
         val embeddings = assets.getJSONObject("embeddings")
         val records = assets.getJSONObject("records")
         return CatalogFeedEntry(
+            currentVersion = selected.optInt("current_version", base.getInt("version")),
+            updates = updates,
             version = base.getInt("version"),
             rows = base.getInt("rows"),
             sourceUpdatedAt = base.optString("source_updated_at"),
@@ -122,14 +156,135 @@ class CatalogStore(context: Context) {
         newCards.renameTo(cardsFile)
         embeddingsGz.delete()
         recordsGz.delete()
+        writeInfo(entry.version, entry.rows, entry.sourceUpdatedAt)
+        applyUpdates(entry, onProgress)
+    }
+
+    /** Brings an installed catalog up to the feed's current version with its incremental updates. Returns the new version. */
+    fun applyUpdates(entry: CatalogFeedEntry, onProgress: (String, Float) -> Unit): Int {
+        var version = installedVersion() ?: throw IllegalStateException("No catalog installed.")
+        if (version >= entry.currentVersion) return version
+        val chain = ArrayList<CatalogUpdate>()
+        var next = version
+        while (next < entry.currentVersion) {
+            val update = entry.updates.firstOrNull { it.fromVersion == next && it.toVersion == next + 1 }
+                ?: throw IllegalStateException("The catalog's update chain is incomplete. Try again later.")
+            chain.add(update)
+            next = update.toVersion
+        }
+
+        val bytesPerRow = Catalog.DIMENSIONS * 2
+        val oldEmbeddings = embeddingsFile.readBytes()
+        val lines = cardsFile.readLines(Charsets.UTF_8).filter { it.isNotEmpty() }
+        if (oldEmbeddings.size != lines.size * bytesPerRow) throw IllegalStateException("Local catalog is damaged. Download it again.")
+        val rowLines = ArrayList<String>(lines)
+        val rowEmbeddings = ArrayList<ByteArray?>(lines.size)
+        repeat(lines.size) { rowEmbeddings.add(null) }
+        val alive = ArrayList<Boolean>(lines.size)
+        repeat(lines.size) { alive.add(true) }
+        val indexByKey = HashMap<String, Int>(lines.size * 2)
+        lines.forEachIndexed { index, line -> indexByKey[keyOfLine(line)] = index }
+
+        chain.forEachIndexed { step, update ->
+            onProgress("Adding new cards (update ${update.toVersion})", step.toFloat() / chain.size)
+            val operations = update.records?.let { readJsonLines(downloadBytes(it)) } ?: emptyList()
+            val deltaEmbeddings = update.embeddings?.let { gunzip(downloadBytes(it)) }
+            for (operation in operations) {
+                when (operation.optString("op")) {
+                    "delete" -> {
+                        val key = rowKey(operation.getString("id"), operation.optInt("face_index", 0))
+                        val index = indexByKey.remove(key) ?: throw IllegalStateException("Catalog update removes an unknown card.")
+                        alive[index] = false
+                    }
+                    "upsert" -> {
+                        val record = operation.getJSONObject("record")
+                        val key = rowKey(record.getString("id"), record.optInt("face_index", 0))
+                        val existingIndex = indexByKey[key]
+                        val existingFields = existingIndex?.let { rowLines[it].split('\t') }
+                        val metadata = if (operation.has("metadata")) operation.optJSONObject("metadata") else null
+                        val line = toTsv(record, metadata, keepFrom = if (operation.has("metadata")) null else existingFields)
+                        val embedding = if (operation.has("embedding_index")) {
+                            val slot = operation.getInt("embedding_index")
+                            val data = deltaEmbeddings ?: throw IllegalStateException("Catalog update is missing fingerprints.")
+                            if ((slot + 1) * bytesPerRow > data.size) throw IllegalStateException("Catalog update fingerprints are short.")
+                            data.copyOfRange(slot * bytesPerRow, (slot + 1) * bytesPerRow)
+                        } else null
+                        if (existingIndex != null) {
+                            rowLines[existingIndex] = line
+                            if (embedding != null) rowEmbeddings[existingIndex] = embedding
+                        } else {
+                            if (embedding == null) throw IllegalStateException("A new card in the update has no fingerprint.")
+                            rowLines.add(line)
+                            rowEmbeddings.add(embedding)
+                            alive.add(true)
+                            indexByKey[key] = rowLines.size - 1
+                        }
+                    }
+                    else -> throw IllegalStateException("Unknown catalog update operation.")
+                }
+            }
+            version = update.toVersion
+        }
+
+        val newEmbeddings = File(directory, "embeddings.f16.new")
+        val newCards = File(directory, "cards.tsv.new")
+        var rows = 0
+        newEmbeddings.outputStream().buffered().use { embeddingsOut ->
+            newCards.bufferedWriter(Charsets.UTF_8).use { cardsOut ->
+                for (index in rowLines.indices) {
+                    if (!alive[index]) continue
+                    val embedding = rowEmbeddings[index]
+                    if (embedding != null) embeddingsOut.write(embedding)
+                    else embeddingsOut.write(oldEmbeddings, index * bytesPerRow, bytesPerRow)
+                    cardsOut.write(rowLines[index])
+                    cardsOut.write("\n")
+                    rows++
+                }
+            }
+        }
+        newEmbeddings.renameTo(embeddingsFile)
+        newCards.renameTo(cardsFile)
+        writeInfo(version, rows, entry.sourceUpdatedAt)
+        onProgress("Catalog up to date", 1f)
+        return version
+    }
+
+    private fun writeInfo(version: Int, rows: Int, sourceUpdatedAt: String) {
         infoFile.writeText(
             JSONObject()
-                .put("version", entry.version)
-                .put("rows", entry.rows)
-                .put("source_updated_at", entry.sourceUpdatedAt)
+                .put("version", version)
+                .put("rows", rows)
+                .put("source_updated_at", sourceUpdatedAt)
+                .put("format", FORMAT)
                 .toString()
         )
     }
+
+    private fun keyOfLine(line: String): String {
+        val fields = line.split('\t')
+        return rowKey(fields[0], fields.getOrElse(8) { "0" }.toIntOrNull() ?: 0)
+    }
+
+    private fun rowKey(id: String, faceIndex: Int) = if (faceIndex == 0) id else "$id:face:$faceIndex"
+
+    private fun asset(json: JSONObject) = CatalogUpdateAsset(json.getString("url"), json.getString("sha256"), json.optLong("size"))
+
+    private fun downloadBytes(asset: CatalogUpdateAsset): ByteArray {
+        val connection = open(asset.url)
+        try {
+            val bytes = connection.inputStream.use { it.readBytes() }
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            if (!actual.equals(asset.sha256, ignoreCase = true)) throw IllegalStateException("Catalog update failed its download check.")
+            return bytes
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+
+    private fun readJsonLines(gzipped: ByteArray): List<JSONObject> =
+        String(gunzip(gzipped), Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }.toList()
 
     fun load(): Catalog {
         val info = JSONObject(infoFile.readText())
@@ -165,19 +320,25 @@ class CatalogStore(context: Context) {
         return Catalog(info.getInt("version"), info.optString("source_updated_at"), cards.toTypedArray(), embeddings)
     }
 
-    private fun toTsv(record: JSONObject): String {
-        val metadata = record.optJSONObject("metadata")
+    private fun toTsv(
+        record: JSONObject,
+        metadataOverride: JSONObject? = record.optJSONObject("metadata"),
+        keepFrom: List<String>? = null,
+    ): String {
+        val metadata = metadataOverride
         val finishes = record.optJSONArray("finishes")
         val finishList = if (finishes == null) "" else (0 until finishes.length()).joinToString(",") { finishes.optString(it) }
+        fun meta(index: Int, value: String) = if (keepFrom != null) keepFrom.getOrElse(index) { "" } else value
         val fields = listOf(
             record.getString("id"),
             text(record, "name").ifEmpty { text(metadata, "name") },
-            text(metadata, "set").ifEmpty { text(metadata, "set_code") },
-            text(metadata, "set_name"),
-            text(metadata, "collector_number").ifEmpty { text(metadata, "number") },
-            text(metadata, "rarity"),
+            meta(2, text(metadata, "set").ifEmpty { text(metadata, "set_code") }),
+            meta(3, text(metadata, "set_name")),
+            meta(4, text(metadata, "collector_number").ifEmpty { text(metadata, "number") }),
+            meta(5, text(metadata, "rarity")),
             finishList,
             text(record.optJSONObject("identifiers"), "scryfall_oracle"),
+            record.optInt("face_index", 0).toString(),
         )
         return fields.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
     }
@@ -246,7 +407,8 @@ class CatalogStore(context: Context) {
         const val FEED_URL = "https://hanclinto.github.io/CollectorVisionCatalog/catalog-v2/catalog-feed-v2.json"
         const val FAMILY = "milo1"
         const val EXPECTED_MODEL_SHA256 = "bd13d8d60383c69da04dce261f32e93fdaeaa8fd618fbc991e7385f71b3d45df"
-        const val USER_AGENT = "SortnScan/0.1 (Android; github.com/PurpleNinjaRadish/CollectorVision)"
+        const val USER_AGENT = "SortnScan/0.2 (Android; github.com/PurpleNinjaRadish/SortnScan)"
+        const val FORMAT = 2
 
         fun halfToFloat(bits: Int): Float {
             val sign = (bits ushr 15) and 0x1

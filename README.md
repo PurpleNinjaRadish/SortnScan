@@ -47,7 +47,7 @@ MAULT ESP32 firmware or with a Raspberry Pi 3 Model A+ running the Pi bridge in 
 | --- | --- |
 | `app/` | The Android app (Kotlin, Jetpack Compose) |
 | `models/` | CollectorVision's Cornelius and Milo ONNX models |
-| `pi-bridge/` | Bluetooth bridge and installer for the Raspberry Pi 3 A+ |
+| `pi-bridge/` | Bluetooth bridge, installer and nightly auto-updater for the Raspberry Pi 3 A+ |
 | `hardware/phone-cradle/` | Phone cradle: OpenSCAD source and print-ready STLs |
 | `docs/build-guide.md` | How the pieces fit and the build steps |
 | `docs/parts-list.md` | Parts, what's bought, what's still needed |

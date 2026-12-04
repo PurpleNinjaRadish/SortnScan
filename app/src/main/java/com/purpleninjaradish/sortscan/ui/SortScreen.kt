@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.purpleninjaradish.sortscan.MainViewModel
+import com.purpleninjaradish.sortscan.MAX_MODULES
 import com.purpleninjaradish.sortscan.ScanStatus
 import com.purpleninjaradish.sortscan.sorter.LinkState
 import com.purpleninjaradish.sortscan.sorter.SortPreset
@@ -116,8 +117,16 @@ fun SortScreen(viewModel: MainViewModel) {
         ChoiceRow("Preset", SortPreset.entries.map { it to it.label }, config.preset) { preset ->
             viewModel.updateSortConfig { it.copy(preset = preset) }
         }
-        ChoiceRow("Modules on your sorter", (1..5).map { it to "$it" }, config.modules) { modules ->
+        ChoiceRow("Modules on your sorter", (1..MAX_MODULES).map { it to "$it" }, config.modules) { modules ->
             viewModel.updateSortConfig { it.copy(modules = modules) }
+        }
+        val controllerLimit = (link as? LinkState.Ready)?.maxModules
+        if (controllerLimit != null && config.modules > controllerLimit) {
+            Text(
+                "Your sorter's controller supports $controllerLimit modules. Update the Pi software, or lower this number.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
 
         if (config.preset.needsCardData) {

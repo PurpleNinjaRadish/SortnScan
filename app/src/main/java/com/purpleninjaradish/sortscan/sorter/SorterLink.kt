@@ -33,7 +33,7 @@ sealed interface LinkState {
     data object Idle : LinkState
     data object Scanning : LinkState
     data class Connecting(val name: String) : LinkState
-    data class Ready(val name: String, val version: String) : LinkState
+    data class Ready(val name: String, val version: String, val maxModules: Int? = null) : LinkState
     data class Failed(val message: String) : LinkState
 }
 
@@ -109,7 +109,11 @@ class SorterLink(private val context: Context) {
         try {
             withTimeout(15_000) { ready.await() }
             val status = request(JSONObject().put("getStatus", true), 5_000)
-            stateFlow.value = LinkState.Ready(sorter.name, status.optString("version"))
+            stateFlow.value = LinkState.Ready(
+                sorter.name,
+                status.optString("version"),
+                if (status.has("maxModules")) status.optInt("maxModules") else null,
+            )
         } catch (error: Throwable) {
             disconnect()
             stateFlow.value = LinkState.Failed("Couldn't connect to ${sorter.name}: ${error.message ?: "timed out"}")
