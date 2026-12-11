@@ -21,6 +21,10 @@ lens_from_left = 22;     // left edge to the centre of the main lens
 lens_window_length = 48; // opening for the camera bump, along the phone
 lens_window_width  = 44; // opening for the camera bump, across the phone
 
+/* [Full-width camera bar (Pixel 6/7/8 style). Leave length at 0 for phones with a corner bump] */
+camera_bar_from_top = 0; // top edge of the phone to the top edge of the bar
+camera_bar_length   = 0; // bar height along the phone, plus clearance
+
 /* [Sorter geometry, measured from MAULT's Card Sorter.step] */
 lens_from_arm_face = 38; // arm inner face to the centre of the shroud opening
 arm_width = 25;
@@ -89,6 +93,9 @@ module tray() {
             translate([-lens_from_arm_face - lens_window_length / 2, -lens_window_width / 2, -floor_thickness - 1])
                 rounded_box([lens_window_length, lens_window_width, floor_thickness + 2], 4);
         }
+        if (camera_bar_length > 0)
+            translate([phone_top_x - camera_bar_from_top - camera_bar_length, phone_y_min, -floor_thickness - 1])
+                cube([camera_bar_length, inner_width, floor_thickness + 2]);
         translate([phone_bottom_x + 25, phone_y_min + 12, -floor_thickness - 1])
             rounded_box([inner_length - 95, inner_width - 24, floor_thickness + 2], 6);
         for (x = [phone_bottom_x + 30, phone_top_x - 60])
