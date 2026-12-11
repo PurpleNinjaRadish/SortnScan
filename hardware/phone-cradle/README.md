@@ -51,6 +51,3 @@ The main 50 MP lens is set at 26 mm from the top and 18 mm from the left edge (s
 up), estimated from photos. Check it with calipers before printing; a few millimetres off only moves the card
 slightly in the picture. Print it with the usual `phone_cradle_clamp.stl`.
 
-In the app, keep the camera on the main (1×) lens. The Pixel switches to the ultrawide below about 1×,
-which distorts the card edges.
-
