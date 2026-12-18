@@ -6,7 +6,7 @@
 
 include <landscape_mount.scad>
 
-part = "assembly"; // [assembly, holder, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
+part = "assembly"; // [assembly, tray, holder, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
 
 phone_length = 162.8;
 phone_width = 76.6;

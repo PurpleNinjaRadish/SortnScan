@@ -12,12 +12,13 @@
 //
 // Parts (export each):
 //   bracket_downhill, bracket_uphill   (mirror images, one per arm)
-//   holder: one piece holding both long edges of the phone, slides on both bracket shelves (recommended)
+//   tray: one piece with a solid floor, closed top end and camera bar slot, slides on both bracket shelves
+//   holder: the same as an open frame (three crossbars instead of a floor), lighter and quicker to print
 //   jaw_downhill, jaw_uphill: the same holder as two separate jaws (smaller prints)
 //   assembly (preview only)
 
 /* [Part to export] */
-part = "assembly"; // [assembly, holder, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
+part = "assembly"; // [assembly, tray, holder, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
 
 /* [Phone (default: bare Pixel 7 Pro)] */
 phone_length = 162.9;
@@ -150,6 +151,25 @@ module holder() {
         translate([uphill_edge_x - 1, y, shelf_top_z]) cube([edge_x - uphill_edge_x + 2, 12, flange_thickness]);
 }
 
+module tray() {
+    uphill_edge_x = 2 * centre_x - edge_x;
+    floor_y0 = jaw_y0;
+    difference() {
+        union() {
+            jaw(true);
+            mirror_to_uphill() jaw(false);
+            translate([uphill_edge_x - 1, floor_y0, shelf_top_z]) cube([edge_x - uphill_edge_x + 2, jaw_y1 - floor_y0, flange_thickness]);
+            translate([uphill_edge_x - 1, floor_y0, shelf_top_z]) cube([edge_x - uphill_edge_x + 2, 3, flange_thickness + 5]);
+        }
+        if (camera_bar_notch > 0)
+            translate([uphill_edge_x - ledge_depth - 2, lens_y - camera_bar_notch / 2, shelf_top_z - 1])
+                cube([edge_x - uphill_edge_x + 2 * ledge_depth + 4, camera_bar_notch, flange_thickness + 2]);
+        translate([uphill_edge_x + 12, lens_y + camera_bar_notch / 2 + 12, shelf_top_z - 1])
+            hull() for (x = [0, edge_x - uphill_edge_x - 24], y = [0, jaw_y1 - lens_y - camera_bar_notch / 2 - 36])
+                translate([x, y, 0]) cylinder(r = 6, h = flange_thickness + 2);
+    }
+}
+
 module mirror_to_uphill() {
     translate([centre_x, 0, 0]) mirror([1, 0, 0]) translate([-centre_x, 0, 0]) children();
 }
@@ -165,13 +185,14 @@ module print_flat(z_floor) {
 
 if (part == "bracket_downhill") rotate([180, 0, 0]) translate([0, 0, -shelf_top_z]) bracket();
 else if (part == "bracket_uphill") rotate([180, 0, 0]) translate([0, 0, -shelf_top_z]) mirror_to_uphill() bracket();
+else if (part == "tray") print_flat(shelf_top_z) tray();
 else if (part == "holder") print_flat(shelf_top_z) holder();
 else if (part == "jaw_downhill") print_flat(shelf_top_z) jaw(true);
 else if (part == "jaw_uphill") print_flat(shelf_top_z) mirror_to_uphill() jaw(false);
 else {
     color("orange") bracket();
     color("orange") mirror_to_uphill() bracket();
-    color("green") holder();
+    color("green") tray();
     %phone_box();
 }
 
