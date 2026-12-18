@@ -13,8 +13,8 @@ holes on the opposite side of the shroud. Defaults are for a **bare Pixel 7 Pro*
 | --- | --- | --- |
 | `landscape_bracket_downhill.stl` | 1 | Goes on the original arm (the shroud's high side) |
 | `landscape_bracket_uphill.stl` | 1 | Mirror image, for the second arm |
-| `landscape_jaw_downhill.stl` | 1 | Has a lip over the screen edge; the phone's weight rests against it |
-| `landscape_jaw_uphill.stl` | 1 | Low wall so it never presses the side buttons |
+| `landscape_holder_pixel_7_pro.stl` | 1 | **One-piece phone holder** (recommended): both jaws joined by 3 crossbars, slides on both shelves |
+| `landscape_jaw_downhill.stl` + `landscape_jaw_uphill.stl` | 1 each | Same holder as two separate jaws, if you'd rather print smaller parts |
 | MAULT Camera Mount arm | 2 | From MAULT's Plate 5 |
 
 All four parts are already oriented to print without supports (PETG or PLA, 4 walls, 30% infill).
@@ -31,10 +31,10 @@ All four parts are already oriented to print without supports (PETG or PLA, 4 wa
 
 1. Screw both arms to the shroud.
 2. Bolt a bracket to each arm, shelf on top, at the same slot height on both sides.
-3. Screw the jaws on loosely, lipped jaw on the downhill bracket.
+3. Set the holder on both shelves, lipped side on the downhill bracket, and put in its 4 screws loosely.
 4. Tuck the phone's edge under the downhill lip, lower the other edge onto the uphill jaw, and push it until its
    top edge touches the stops at the jaw ends. The camera bar drops into the notch in each ledge.
-5. Open the camera in the app, slide the jaws until the card is centred left to right, then tighten.
+5. Open the camera in the app, slide the holder until the card is centred left to right, then tighten.
 
 The main lens ends up about 20 mm off the shroud's centre toward the uphill side. The app finds the card
 anywhere in the picture, so this doesn't matter.
@@ -45,7 +45,8 @@ the phone.
 
 ### Pixel 10 Pro XL
 
-`pixel_10_pro_xl_*.stl` (4 files, print one of each) are the same mount sized for a **bare Pixel 10 Pro XL**
+`pixel_10_pro_xl_holder.stl` (one-piece holder) plus `pixel_10_pro_xl_bracket_downhill.stl` and
+`pixel_10_pro_xl_bracket_uphill.stl` are the same mount (the `pixel_10_pro_xl_jaw_*` files are the two-piece option) sized for a **bare Pixel 10 Pro XL**
 (162.8 × 76.6 × 8.5 mm, from Google's spec sheet). Its camera sits in a pill-shaped island, so the notch in each
 ledge is 40 mm long and cut all the way through. Hardware and assembly are the same as above. The source is
 `pixel_10_pro_xl_landscape.scad`.

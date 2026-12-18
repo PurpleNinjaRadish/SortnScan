@@ -12,11 +12,12 @@
 //
 // Parts (export each):
 //   bracket_downhill, bracket_uphill   (mirror images, one per arm)
-//   jaw_downhill (has a lip over the screen), jaw_uphill (low wall, clears the side buttons)
+//   holder: one piece holding both long edges of the phone, slides on both bracket shelves (recommended)
+//   jaw_downhill, jaw_uphill: the same holder as two separate jaws (smaller prints)
 //   assembly (preview only)
 
 /* [Part to export] */
-part = "assembly"; // [assembly, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
+part = "assembly"; // [assembly, holder, bracket_downhill, bracket_uphill, jaw_downhill, jaw_uphill]
 
 /* [Phone (default: bare Pixel 7 Pro)] */
 phone_length = 162.9;
@@ -141,6 +142,14 @@ module jaw(lipped) {
     }
 }
 
+module holder() {
+    uphill_edge_x = 2 * centre_x - edge_x;
+    jaw(true);
+    mirror_to_uphill() jaw(false);
+    for (y = [jaw_y0, lens_y + 52, jaw_y1 - 12])
+        translate([uphill_edge_x - 1, y, shelf_top_z]) cube([edge_x - uphill_edge_x + 2, 12, flange_thickness]);
+}
+
 module mirror_to_uphill() {
     translate([centre_x, 0, 0]) mirror([1, 0, 0]) translate([-centre_x, 0, 0]) children();
 }
@@ -156,13 +165,13 @@ module print_flat(z_floor) {
 
 if (part == "bracket_downhill") rotate([180, 0, 0]) translate([0, 0, -shelf_top_z]) bracket();
 else if (part == "bracket_uphill") rotate([180, 0, 0]) translate([0, 0, -shelf_top_z]) mirror_to_uphill() bracket();
+else if (part == "holder") print_flat(shelf_top_z) holder();
 else if (part == "jaw_downhill") print_flat(shelf_top_z) jaw(true);
 else if (part == "jaw_uphill") print_flat(shelf_top_z) mirror_to_uphill() jaw(false);
 else {
     color("orange") bracket();
     color("orange") mirror_to_uphill() bracket();
-    color("green") jaw(true);
-    color("green") mirror_to_uphill() jaw(false);
+    color("green") holder();
     %phone_box();
 }
 
