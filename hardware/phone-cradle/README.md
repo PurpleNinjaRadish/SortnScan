@@ -1,5 +1,50 @@
 # Phone cradle
 
+## Landscape mount on two arms (current design)
+
+![Landscape mount on the shroud](landscape_preview.png)
+
+The phone lies **landscape across the sorter**, screen up, held by one jaw on each long edge. Each jaw sits on a
+bracket bolted to one of **two MAULT Camera Mount arms**: the usual arm, and a second copy on the matching pair of
+holes on the opposite side of the shroud. Defaults are for a **bare Pixel 7 Pro**; change the values at the top of
+`landscape_mount.scad` for another phone.
+
+| File | Print | Notes |
+| --- | --- | --- |
+| `landscape_bracket_downhill.stl` | 1 | Goes on the original arm (the shroud's high side) |
+| `landscape_bracket_uphill.stl` | 1 | Mirror image, for the second arm |
+| `landscape_jaw_downhill.stl` | 1 | Has a lip over the screen edge; the phone's weight rests against it |
+| `landscape_jaw_uphill.stl` | 1 | Low wall so it never presses the side buttons |
+| MAULT Camera Mount arm | 2 | From MAULT's Plate 5 |
+
+All four parts are already oriented to print without supports (PETG or PLA, 4 walls, 30% infill).
+
+**Hardware**
+
+- 4× M3×6 screws: 2 per arm into the shroud (the second arm uses the 2 holes opposite the first).
+- 2× M5×16 bolts, 2× M5 nuts, 2× M5 washers: bolt from the arm's inner face, through its slot and the
+  bracket, into the hex pocket on the bracket's outside. Sliding it in the slot gives about 28 mm of height.
+- 4× M3×12 screws, 4× M3 washers, 4× M3 nuts: the nuts press into the pockets under each bracket shelf; the
+  screws go down through the jaw's 30 mm slots. Loosen them to slide the phone ±15 mm left or right.
+
+**Assembly**
+
+1. Screw both arms to the shroud.
+2. Bolt a bracket to each arm, shelf on top, at the same slot height on both sides.
+3. Screw the jaws on loosely, lipped jaw on the downhill bracket.
+4. Tuck the phone's edge under the downhill lip, lower the other edge onto the uphill jaw, and push it until its
+   top edge touches the stops at the jaw ends. The camera bar drops into the notch in each ledge.
+5. Open the camera in the app, slide the jaws until the card is centred left to right, then tighten.
+
+The main lens ends up about 20 mm off the shroud's centre toward the uphill side. The app finds the card
+anywhere in the picture, so this doesn't matter.
+
+Fit was checked against MAULT's `Card Sorter.step` and `Camera Mount.step` with the brackets at the bottom,
+middle and top of the slot: only the brackets' flat faces touch the arms, and nothing touches the shroud or
+the phone.
+
+## Older single-arm cradle (portrait)
+
 Holds the phone flat, screen up, so its back camera looks straight down into the sorter's camera shroud
 (about 150 mm to the card). It bolts to MAULT's printed **Camera Mount** arm with the same 1/4"-20 screw a
 webcam would use. Fit was checked against MAULT's `Card Sorter.step`: the clamp only touches the arm's
