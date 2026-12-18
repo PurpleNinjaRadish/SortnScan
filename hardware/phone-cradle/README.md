@@ -52,6 +52,17 @@ the phone.
 ledge is 40 mm long and cut all the way through. Hardware and assembly are the same as above. The source is
 `pixel_10_pro_xl_landscape.scad`.
 
+### Original tray on the rails
+
+`pixel_7_pro_rail_tray.stl` is the original portrait tray (`pixel_7_pro_cradle_tray.stl`), unchanged, with one tab
+added on each long side. Each tab has two 30 mm M3 slots that line up with the nuts in the bracket shelves, so the
+tray bolts on landscape across the sorter and slides ±15 mm. `pixel_10_pro_xl_rail_tray.stl` is the same for the
+Pixel 10 Pro XL (tray source `pixel_10_pro_xl_cradle.scad`). Print it with the two landscape brackets and use the
+same 4× M3×12 screws, washers and nuts. Source: `rail_tray.scad` (set `tray_file` to any tray made from
+`phone_cradle.scad`).
+
+![Original tray on the rails](rail_tray_preview.png)
+
 ## Older single-arm cradle (portrait)
 
 Holds the phone flat, screen up, so its back camera looks straight down into the sorter's camera shroud
