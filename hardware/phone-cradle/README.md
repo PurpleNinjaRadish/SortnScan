@@ -43,6 +43,13 @@ Fit was checked against MAULT's `Card Sorter.step` and `Camera Mount.step` with 
 middle and top of the slot: only the brackets' flat faces touch the arms, and nothing touches the shroud or
 the phone.
 
+### Pixel 10 Pro XL
+
+`pixel_10_pro_xl_*.stl` (4 files, print one of each) are the same mount sized for a **bare Pixel 10 Pro XL**
+(162.8 × 76.6 × 8.5 mm, from Google's spec sheet). Its camera sits in a pill-shaped island, so the notch in each
+ledge is 40 mm long and cut all the way through. Hardware and assembly are the same as above. The source is
+`pixel_10_pro_xl_landscape.scad`.
+
 ## Older single-arm cradle (portrait)
 
 Holds the phone flat, screen up, so its back camera looks straight down into the sorter's camera shroud
