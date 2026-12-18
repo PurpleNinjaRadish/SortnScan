@@ -54,4 +54,4 @@ To stay on the PurpleNinjaRadish fork instead of upstream MAULT, install with
 
 ## Test
 
-`cd pi-bridge && python3 -m unittest test_bridge test_updater`
+`cd pi-bridge && python3 -m unittest test_bridge test_updater test_gpio_chip`

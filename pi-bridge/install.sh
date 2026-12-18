@@ -22,9 +22,7 @@ Description=SortnScan sorter controller (servos and IR sensors)
 After=local-fs.target
 
 [Service]
-WorkingDirectory=$CONTROLLER_DIR
-Environment=PYTHONPATH=$CONTROLLER_DIR
-ExecStart=/usr/bin/python3 -m scripts.pi.controller.server --socket $STATE/controller.sock --config $STATE/calibration.json --board raspberry-pi --enable-motion
+ExecStart=/bin/bash $BRIDGE_DIR/run_controller.sh
 Restart=on-failure
 RestartSec=3
 

@@ -40,7 +40,7 @@ def default_sources(root):
             directory=root / "SortnScan",
             branch="main",
             test_directory="pi-bridge",
-            test_command=(sys.executable, "-m", "unittest", "test_bridge", "test_updater"),
+            test_command=(sys.executable, "-m", "unittest", "test_bridge", "test_updater", "test_gpio_chip"),
             changes_units=True,
         ),
         Source(
