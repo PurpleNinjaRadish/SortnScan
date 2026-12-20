@@ -38,7 +38,8 @@ Wants=bluetooth.service sortscan-controller.service
 
 [Service]
 WorkingDirectory=$BRIDGE_DIR
-ExecStartPre=/usr/bin/bluetoothctl power on
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStartPre=/bin/sh -c 'for attempt in \$(seq 30); do /usr/bin/bluetoothctl power on | grep -q succeeded && exit 0; sleep 1; done; echo "Bluetooth adapter did not power on"; exit 1'
 ExecStart=/usr/bin/python3 $BRIDGE_DIR/bridge.py --socket $STATE/controller.sock --activity-file $STATE/activity
 Restart=on-failure
 RestartSec=3
