@@ -44,6 +44,15 @@ class CollectionStore(context: Context) {
 
     fun remove(key: String) = mutate { list -> list.removeAll { it.key == key } }
 
+    /** Takes back one copy added by add(), e.g. when the sorter reports the card never reached the camera. */
+    fun subtractOne(entry: CardEntry) = mutate { list ->
+        val index = list.indexOfFirst { it.sameCopy(entry) }
+        if (index >= 0) {
+            val existing = list[index]
+            if (existing.quantity > 1) list[index] = existing.copy(quantity = existing.quantity - 1) else list.removeAt(index)
+        }
+    }
+
     fun clear() = mutate { it.clear() }
 
     fun applyDetails(details: Map<String, ScryfallCard>) = mutate { list ->

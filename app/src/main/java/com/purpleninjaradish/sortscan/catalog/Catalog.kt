@@ -27,37 +27,65 @@ class Catalog(
 ) {
     val rows: Int get() = cards.size
 
+    /**
+     * Top matches for one query. The ~115,000 rows are split across the phone's cores and each part keeps its own
+     * short list; the lists are merged at the end. Same results as one pass, several times faster.
+     */
     fun search(query: FloatArray, topK: Int, upsideDown: Boolean): List<CatalogMatch> {
-        val bestIndex = IntArray(topK) { -1 }
-        val bestScore = FloatArray(topK) { -Float.MAX_VALUE }
-        val seenIds = HashSet<String>()
-        var offset = 0
-        for (row in 0 until rows) {
-            var dot = 0f
-            for (d in 0 until DIMENSIONS) dot += query[d] * embeddings[offset + d]
-            offset += DIMENSIONS
-            if (dot <= bestScore[topK - 1]) continue
-            var slot = topK - 1
-            while (slot > 0 && bestScore[slot - 1] < dot) {
-                bestScore[slot] = bestScore[slot - 1]
-                bestIndex[slot] = bestIndex[slot - 1]
-                slot--
+        val parts = PARTS.coerceAtMost(maxOf(1, rows / MIN_ROWS_PER_PART))
+        val bestIndex = IntArray(topK * parts) { -1 }
+        val bestScore = FloatArray(topK * parts) { -Float.MAX_VALUE }
+        if (parts == 1) scanRows(query, 0, rows, topK, bestIndex, bestScore, 0)
+        else {
+            val per = (rows + parts - 1) / parts
+            val jobs = (0 until parts).map { p ->
+                POOL.submit { scanRows(query, p * per, minOf(rows, (p + 1) * per), topK, bestIndex, bestScore, p * topK) }
             }
-            bestScore[slot] = dot
-            bestIndex[slot] = row
+            jobs.forEach { it.get() }
         }
+        val order = (bestScore.indices).filter { bestIndex[it] >= 0 }.sortedByDescending { bestScore[it] }
+        val seenIds = HashSet<String>()
         val matches = ArrayList<CatalogMatch>(topK)
-        for (i in 0 until topK) {
-            val index = bestIndex[i]
-            if (index < 0) continue
-            val card = cards[index]
+        for (i in order) {
+            val card = cards[bestIndex[i]]
             if (!seenIds.add(card.scryfallId)) continue
-            matches.add(CatalogMatch(index, bestScore[i], card, upsideDown))
+            matches.add(CatalogMatch(bestIndex[i], bestScore[i], card, upsideDown))
+            if (matches.size == topK) break
         }
         return matches
     }
 
+    /** Brute-force cosine scores for rows [from, to), keeping the best topK in index/score at slot [base, base+topK). */
+    private fun scanRows(query: FloatArray, from: Int, to: Int, topK: Int, index: IntArray, score: FloatArray, base: Int) {
+        val last = base + topK - 1
+        var offset = from * DIMENSIONS
+        for (row in from until to) {
+            var dot = 0f
+            var d = 0
+            while (d < DIMENSIONS) {   // unrolled by 4: fewer loop checks in the hot loop
+                dot += query[d] * embeddings[offset + d] + query[d + 1] * embeddings[offset + d + 1] +
+                    query[d + 2] * embeddings[offset + d + 2] + query[d + 3] * embeddings[offset + d + 3]
+                d += 4
+            }
+            offset += DIMENSIONS
+            if (dot <= score[last]) continue
+            var slot = last
+            while (slot > base && score[slot - 1] < dot) {
+                score[slot] = score[slot - 1]
+                index[slot] = index[slot - 1]
+                slot--
+            }
+            score[slot] = dot
+            index[slot] = row
+        }
+    }
+
     companion object {
         const val DIMENSIONS = 128
+        private const val MIN_ROWS_PER_PART = 8_000
+        private val PARTS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        private val POOL: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(PARTS) { r ->
+            Thread(r, "catalog-search").apply { isDaemon = true }
+        }
     }
 }

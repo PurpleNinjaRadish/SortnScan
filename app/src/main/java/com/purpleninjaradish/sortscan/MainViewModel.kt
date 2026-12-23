@@ -98,6 +98,7 @@ data class SortRunUi(
 
 data class ScanSettings(
     val autoAdd: Boolean = true,
+    val chime: Boolean = true,
     val threshold: Float = 0.75f,
     val finish: Finish = Finish.NONFOIL,
     val condition: Condition = Condition.NEAR_MINT,
@@ -163,6 +164,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var framesWithoutCard = 0
     private var armed = true
     private var lastAddedId: String? = null
+    private val chime = Chime()
+    /** Reused for every camera frame (processFrame always runs on the one camera analysis thread). */
+    private var pixelBuffer = IntArray(0)
+    private var lastCropBitmap: Bitmap? = null
+    private var lastCropId: String? = null
+    private var framesSinceCrop = 0
+    val recognitionEngine: String get() = recognizer?.engine ?: "Not loaded yet"
+
+    private fun chimeAdded() { if (settingsState.value.chime) chime.added() }
+    private fun chimeUnsure() { if (settingsState.value.chime) chime.unsure() }
 
     init {
         if (catalogStore.installedVersion() != null) loadCatalog() else catalogState.value = CatalogState.Missing
@@ -211,7 +222,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!quiet) messageState.value = "Stop sorting before updating the catalog."
             return
         }
-        if (quiet && catalogStore.needsFullRefresh() && !isUnmetered()) return
+        if (quiet && catalogStore.needsFullRefresh() && !isUnmetered()) {
+            messageState.value = "A full card catalog refresh is ready. It downloads on Wi-Fi, or tap Check for new cards in Settings."
+            return
+        }
         try {
             val entry = catalogStore.fetchFeedEntry()
             val installed = catalogStore.installedVersion() ?: 0
@@ -249,6 +263,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             if (now - preferences.getLong("lastAppCheck", 0) > APP_CHECK_INTERVAL_MS) checkForAppUpdate(quiet = true)
+            // New cards: checked every time the app opens (a few minutes apart at most, so a screen rotation doesn't re-check).
             if (catalogStore.installedVersion() != null && now - preferences.getLong("lastCatalogCheck", 0) > CATALOG_CHECK_INTERVAL_MS) {
                 updateCatalog(quiet = true)
             }
@@ -358,7 +373,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val started = System.currentTimeMillis()
         val width = frame.width
         val height = frame.height
-        val pixels = IntArray(width * height)
+        if (pixelBuffer.size != width * height) pixelBuffer = IntArray(width * height)
+        val pixels = pixelBuffer
         frame.getPixels(pixels, 0, width, 0, 0, width, height)
 
         val detection = recognizer.detect(pixels, width, height)
@@ -399,13 +415,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         observation = FrameObservation(System.currentTimeMillis(), true, best, confident, stableFrames, firstSeenAt)
         if (!sorting && current.autoAdd && armed && confident && stableFrames >= STABLE_FRAMES) {
             addMatch(best)
+            chimeAdded()
             armed = false
             lastAddedId = bestId
             lastAdded = best.card.name
             count++
         }
 
-        val cropBitmap = Bitmap.createBitmap(crop, ImageMath.CROP_SIZE, ImageMath.CROP_SIZE, Bitmap.Config.ARGB_8888)
+        framesSinceCrop++
+        val cropBitmap = if (lastCropBitmap == null || bestId != lastCropId || framesSinceCrop >= CROP_REFRESH_FRAMES) {
+            framesSinceCrop = 0; lastCropId = bestId
+            Bitmap.createBitmap(crop, ImageMath.CROP_SIZE, ImageMath.CROP_SIZE, Bitmap.Config.ARGB_8888).also { lastCropBitmap = it }
+        } else lastCropBitmap
         scanState.value = ScanUi(
             status = if (confident) ScanStatus.MATCH else ScanStatus.UNSURE,
             matches = matches,
@@ -419,13 +440,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Adds a candidate the person tapped, whatever its score. */
     fun addManually(match: CatalogMatch) {
         addMatch(match)
+        chimeAdded()
         lastAddedId = match.card.scryfallId
         armed = false
         val state = scanState.value
         scanState.value = state.copy(lastAdded = match.card.name, sessionCount = state.sessionCount + 1)
     }
 
-    private fun addMatch(match: CatalogMatch) {
+    private fun addMatch(match: CatalogMatch): CardEntry {
         val current = settingsState.value
         val card = match.card
         val entry = CardEntry(
@@ -450,6 +472,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { ScryfallClient.fetch(listOf(card.scryfallId)) }
                 .onSuccess { collection.applyDetails(it) }
         }
+        return entry
     }
 
     fun scanForSorters() = sorterLink.startScan()
@@ -544,6 +567,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     SortRules.catchAll(config.modules)
                 }
                 val name = if (confident && match != null) match.card.name else "Unrecognized card"
+                // The card is added (and chimes) before the sorter is told to route it and feed the next one,
+                // so a new card is only loaded once the current one has been scanned.
+                val added = if (confident && match != null) addMatch(match).also { chimeAdded() } else { chimeUnsure(); null }
                 updateRun { it.copy(status = "$name → ${target.place}") }
 
                 lastFedEmpty = false
@@ -557,12 +583,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sorterLink.request(JSONObject().put("route", route), ROUTE_TIMEOUT_MS)
                 } catch (error: SorterException) {
                     if (error.reply?.optBoolean("noLoadedCard") == true) {
+                        added?.let { collection.subtractOne(it) }   // nothing was actually there to sort
                         if (!feedCard()) return
                         continue
                     }
                     throw error
                 }
-                if (confident && match != null) addMatch(match)
                 updateRun {
                     val counts = it.binCounts.toMutableMap()
                     counts[target.index] = (counts[target.index] ?: 0) + 1
@@ -611,7 +637,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val current = observation
                 if (current != null && current.at > since && current.cardPresent && current.best != null) {
                     fallback = current
-                    if (current.firstSeenAt >= since && current.stableFrames >= SORT_STABLE_FRAMES) {
+                    val sure = current.confident && current.best.score >= FAST_ACCEPT_SCORE
+                    if (current.firstSeenAt >= since && (current.stableFrames >= SORT_STABLE_FRAMES || (sure && current.stableFrames >= FAST_ACCEPT_FRAMES))) {
                         result = current
                         continue
                     }
@@ -678,6 +705,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsState.value = updated
         preferences.edit()
             .putBoolean("autoAdd", updated.autoAdd)
+            .putBoolean("chime", updated.chime)
             .putFloat("threshold", updated.threshold)
             .putString("finish", updated.finish.name)
             .putString("condition", updated.condition.name)
@@ -695,6 +723,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun readSettings() = ScanSettings(
         autoAdd = preferences.getBoolean("autoAdd", true),
+        chime = preferences.getBoolean("chime", true),
         threshold = preferences.getFloat("threshold", 0.75f),
         finish = runCatching { Finish.valueOf(preferences.getString("finish", null) ?: "") }.getOrDefault(Finish.NONFOIL),
         condition = runCatching { Condition.valueOf(preferences.getString("condition", null) ?: "") }.getOrDefault(Condition.NEAR_MINT),
@@ -720,12 +749,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sorting = false
         sorterLink.disconnect()
         recognizer?.close()
+        chime.close()
         super.onCleared()
     }
 
     companion object {
         const val APP_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
-        const val CATALOG_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+        const val CATALOG_CHECK_INTERVAL_MS = 5L * 60 * 1000
         const val SORT_DATA_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
         const val TOP_K = 5
         const val STABLE_FRAMES = 2
@@ -733,6 +763,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val UPRIGHT_GOOD_ENOUGH = 0.8f
         const val SETTLE_MS = 300L
         const val SORT_STABLE_FRAMES = 3
+        const val FAST_ACCEPT_SCORE = 0.9f
+        const val FAST_ACCEPT_FRAMES = 2
+        const val CROP_REFRESH_FRAMES = 4
         const val READ_TIMEOUT_MS = 6_000L
         const val ROUTE_TIMEOUT_MS = 30_000L
         const val FEED_TIMEOUT_MS = 20_000L

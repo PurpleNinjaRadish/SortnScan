@@ -79,6 +79,21 @@ fun SettingsScreen(viewModel: MainViewModel) {
             modifier = Modifier.semantics { contentDescription = "Auto-add confidence" },
         )
 
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = settings.chime, role = Role.Switch, onValueChange = { on -> viewModel.updateSettings { it.copy(chime = on) } }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Chime when a card is added")
+                Text(
+                    "One chime per card added. When sorting, the next card is fed only after the chime. A low tone means the card wasn't recognized and goes to review.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = settings.chime, onCheckedChange = null)
+        }
+
         HorizontalDivider()
         Text("Updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Row(
@@ -88,7 +103,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
             Column(Modifier.weight(1f)) {
                 Text("Update automatically")
                 Text(
-                    "Checks for a new app version twice a day, adds new cards to the catalog daily, and refreshes sort data weekly on Wi-Fi.",
+                    "Checks for new cards every time the app opens, for a new app version twice a day, and refreshes sort data weekly on Wi-Fi. A full catalog refresh waits for Wi-Fi unless you tap Check for new cards.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -132,7 +147,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
         )
         OutlinedButton(onClick = viewModel::checkForCatalogUpdate, enabled = ready != null) { Text("Check for new cards") }
         Text(
-            "Recognition: CollectorVision (Cornelius + Milo models), running on this phone. Card data: Scryfall.",
+            "Recognition: CollectorVision (Cornelius + Milo models), running on this phone with ${viewModel.recognitionEngine}. Card data: Scryfall.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
